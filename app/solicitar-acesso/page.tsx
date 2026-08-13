@@ -120,14 +120,41 @@ export default function SolicitarAcessoPage() {
                 />
               </label>
 
-              <label className="block text-sm font-semibold">
+              <label htmlFor="telefone" className="block text-sm font-semibold">
                 Telefone
-                <input
-                  required
-                  type="tel"
-                  className="mt-2 h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 outline-none focus:border-[#14b8a6]"
-                />
               </label>
+
+              <input
+                id="telefone"
+                name="telefone"
+                required
+                type="tel"
+                inputMode="tel"
+                placeholder="(00) 00000-0000"
+                className="mt-2 h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 outline-none focus:border-[#14b8a6]"
+              />
+              <label className="block text-sm font-semibold">
+  Quantidade de colaboradores
+  <select
+    required
+    defaultValue=""
+    className="mt-2 h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 outline-none transition focus:border-[#14b8a6] focus:ring-4 focus:ring-[#14b8a6]/10"
+  >
+    <option value="" disabled>
+      Selecione uma faixa
+    </option>
+    <option value="1-10">1 a 10 colaboradores</option>
+    <option value="11-50">11 a 50 colaboradores</option>
+    <option value="51-200">51 a 200 colaboradores</option>
+    <option value="201-500">201 a 500 colaboradores</option>
+    <option value="501-1000">501 a 1.000 colaboradores</option>
+    <option value="1000+">Mais de 1.000 colaboradores</option>
+  </select>
+
+  <span className="mt-2 block text-xs font-normal text-slate-500">
+    Essa informação nos ajuda a preparar a melhor proposta para sua empresa.
+  </span>
+</label>
 
               <label className="flex items-start gap-3 text-sm leading-6 text-slate-600">
                 <input required type="checkbox" className="mt-1" />
