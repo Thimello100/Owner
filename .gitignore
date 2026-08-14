@@ -45,3 +45,8 @@ next-env.d.ts
 # Bancos SQLite locais
 *.db
 *.db-journal
+# Arquivos locais de Agent Skills
+.agents/
+.claude/
+.windsurf/
+skills-lock.json
