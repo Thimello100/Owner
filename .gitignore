@@ -50,3 +50,6 @@ next-env.d.ts
 .claude/
 .windsurf/
 skills-lock.json
+
+# Backup local do schema
+prisma/schema.prisma.backup

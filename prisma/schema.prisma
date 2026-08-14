@@ -12,20 +12,23 @@ model RegistrationRequest {
   cnpj                    String  @unique
   razaoSocial             String
   nomeFantasia            String?
+  segmento                String
+  responsavel             String
   email                   String
-  telefone                String?
-  quantidadeColaboradores Int?
+  telefone                String
+  aceitaContato           Boolean
+  quantidadeColaboradores String
 
-  cep         String?
-  estado      String?
-  cidade      String?
-  bairro      String?
-  endereco    String?
-  numero      String?
+  cep         String
+  estado      String
+  cidade      String
+  bairro      String
+  endereco    String
+  numero      String
   complemento String?
 
   status      String    @default("RECEBIDA")
-  submittedAt DateTime?
+  submittedAt DateTime  @default(now())
   reviewedAt  DateTime?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
