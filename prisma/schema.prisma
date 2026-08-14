@@ -1,0 +1,109 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model RegistrationRequest {
+  id                      String  @id @default(cuid())
+  cnpj                    String  @unique
+  razaoSocial             String
+  nomeFantasia            String?
+  email                   String
+  telefone                String?
+  quantidadeColaboradores Int?
+
+  cep         String?
+  estado      String?
+  cidade      String?
+  bairro      String?
+  endereco    String?
+  numero      String?
+  complemento String?
+
+  status      String    @default("RECEBIDA")
+  submittedAt DateTime?
+  reviewedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  documents    RegistrationDocument[]
+  aiAnalyses   AiAnalysis[]
+  humanReviews HumanReview[]
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+model RegistrationDocument {
+  id            String    @id @default(cuid())
+  requestId     String
+  originalName  String
+  storageKey    String
+  mimeType      String
+  sizeBytes     Int
+  category      String    @default("OUTRO")
+  status        String    @default("RECEBIDO")
+  uploadedAt    DateTime  @default(now())
+  reviewedAt    DateTime?
+  reviewComment String?
+
+  request RegistrationRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([requestId])
+  @@index([category])
+  @@index([status])
+}
+
+model AiAnalysis {
+  id         String   @id @default(cuid())
+  requestId  String
+  status     String   @default("CONCLUIDA")
+  score      Int?
+  riskLevel  String?
+  summary    String?
+  confidence String?
+  analyzedAt DateTime @default(now())
+
+  request  RegistrationRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  findings AiFinding[]
+
+  @@index([requestId])
+  @@index([status])
+}
+
+model AiFinding {
+  id             String    @id @default(cuid())
+  analysisId     String
+  severity       String    @default("MEDIA")
+  category       String
+  description    String
+  evidence       String?
+  recommendation String?
+  resolved       Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+  resolvedAt     DateTime?
+
+  analysis AiAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@index([analysisId])
+  @@index([severity])
+  @@index([resolved])
+}
+
+model HumanReview {
+  id            String   @id @default(cuid())
+  requestId     String
+  reviewerId    String?
+  decision      String
+  justification String
+  createdAt     DateTime @default(now())
+
+  request RegistrationRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([requestId])
+  @@index([decision])
+}
