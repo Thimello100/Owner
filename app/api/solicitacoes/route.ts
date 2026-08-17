@@ -1,5 +1,9 @@
 ﻿import { NextResponse } from "next/server";
 import { prisma } from "@/src/lib/prisma";
+import {
+  cnpjValido,
+  normalizarCnpj,
+} from "@/src/lib/cnpj";
 
 export const runtime = "nodejs";
 
@@ -38,46 +42,22 @@ function somenteNumeros(valor: string) {
   return valor.replace(/\D/g, "");
 }
 
-function validarCnpj(valor: string) {
-  const cnpj = somenteNumeros(valor);
-
-  if (cnpj.length !== 14 || /^(\d)\1+$/.test(cnpj)) {
-    return false;
-  }
-
-  function calcularDigito(base: string, pesos: number[]) {
-    const total = base.split("").reduce(
-      (soma, digito, indice) =>
-        soma + Number(digito) * pesos[indice],
-      0,
-    );
-
-    const resto = total % 11;
-    return resto < 2 ? 0 : 11 - resto;
-  }
-
-  const primeiroDigito = calcularDigito(
-    cnpj.slice(0, 12),
-    [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2],
-  );
-
-  const segundoDigito = calcularDigito(
-    cnpj.slice(0, 12) + primeiroDigito,
-    [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2],
-  );
-
-  return cnpj === cnpj.slice(0, 12) + primeiroDigito + segundoDigito;
-}
-
 function respostaErro(mensagem: string, status: number) {
-  return NextResponse.json({ error: mensagem }, { status });
+  return NextResponse.json(
+    { error: mensagem },
+    { status },
+  );
 }
 
 export async function POST(request: Request) {
   try {
-    const corpo = await request.json();
+    const corpo: unknown = await request.json();
 
-    if (!corpo || typeof corpo !== "object" || Array.isArray(corpo)) {
+    if (
+      !corpo ||
+      typeof corpo !== "object" ||
+      Array.isArray(corpo)
+    ) {
       return respostaErro("Dados inválidos.", 400);
     }
 
@@ -85,7 +65,7 @@ export async function POST(request: Request) {
 
     const razaoSocial = texto(dados.razaoSocial, 150);
     const nomeFantasia = texto(dados.nomeFantasia, 150);
-    const cnpj = somenteNumeros(texto(dados.cnpj, 18));
+    const cnpj = normalizarCnpj(texto(dados.cnpj, 30));
     const segmento = texto(dados.segmento, 30);
     const colaboradores = texto(dados.colaboradores, 20);
     const cep = somenteNumeros(texto(dados.cep, 9));
@@ -124,16 +104,25 @@ export async function POST(request: Request) {
       );
     }
 
-    if (!validarCnpj(cnpj)) {
-      return respostaErro("Informe um CNPJ válido.", 400);
+    if (!cnpjValido(cnpj)) {
+      return respostaErro(
+        "Informe um CNPJ válido.",
+        400,
+      );
     }
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return respostaErro("Informe um e-mail válido.", 400);
+      return respostaErro(
+        "Informe um e-mail válido.",
+        400,
+      );
     }
 
     if (cep.length !== 8) {
-      return respostaErro("Informe um CEP válido.", 400);
+      return respostaErro(
+        "Informe um CEP válido.",
+        400,
+      );
     }
 
     if (
@@ -141,7 +130,10 @@ export async function POST(request: Request) {
         segmento as (typeof segmentosValidos)[number],
       )
     ) {
-      return respostaErro("Segmento inválido.", 400);
+      return respostaErro(
+        "Segmento inválido.",
+        400,
+      );
     }
 
     if (
@@ -160,7 +152,10 @@ export async function POST(request: Request) {
         uf as (typeof estadosValidos)[number],
       )
     ) {
-      return respostaErro("Estado inválido.", 400);
+      return respostaErro(
+        "Estado inválido.",
+        400,
+      );
     }
 
     if (!aceitaContato) {
@@ -170,31 +165,32 @@ export async function POST(request: Request) {
       );
     }
 
-    const solicitacao = await prisma.registrationRequest.create({
-      data: {
-        razaoSocial,
-        nomeFantasia,
-        cnpj,
-        segmento,
-        responsavel,
-        email,
-        telefone,
-        aceitaContato,
-        quantidadeColaboradores: colaboradores,
-        cep,
-        estado: uf,
-        cidade,
-        bairro,
-        endereco: logradouro,
-        numero,
-        complemento: complemento || null,
-        submittedAt: new Date(),
-      },
-      select: {
-        id: true,
-        status: true,
-      },
-    });
+    const solicitacao =
+      await prisma.registrationRequest.create({
+        data: {
+          razaoSocial,
+          nomeFantasia,
+          cnpj,
+          segmento,
+          responsavel,
+          email,
+          telefone,
+          aceitaContato,
+          quantidadeColaboradores: colaboradores,
+          cep,
+          estado: uf,
+          cidade,
+          bairro,
+          endereco: logradouro,
+          numero,
+          complemento: complemento || null,
+          submittedAt: new Date(),
+        },
+        select: {
+          id: true,
+          status: true,
+        },
+      });
 
     return NextResponse.json(
       {
@@ -216,7 +212,10 @@ export async function POST(request: Request) {
       );
     }
 
-    console.error("Erro ao criar solicitação:", erro);
+    console.error(
+      "Erro ao criar solicitação:",
+      erro,
+    );
 
     return respostaErro(
       "Não foi possível registrar a solicitação.",

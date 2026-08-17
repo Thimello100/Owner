@@ -1,11 +1,16 @@
-"use client";
+﻿"use client";
 
-import Link from "next/link";
 import {
   ChangeEvent,
   FormEvent,
   useState,
 } from "react";
+
+import {
+  cnpjValido,
+  formatarCnpj,
+  normalizarCnpj,
+} from "../../src/lib/cnpj";
 
 type Formulario = {
   razaoSocial: string;
@@ -20,10 +25,23 @@ type Formulario = {
   bairro: string;
   cidade: string;
   uf: string;
-  responsavel: string;
+  nomeResponsavel: string;
   email: string;
   telefone: string;
-  aceitaContato: boolean;
+};
+
+type DadosEmpresa = {
+  razaoSocial?: string;
+  nomeFantasia?: string;
+  cep?: string;
+  logradouro?: string;
+  endereco?: string;
+  numero?: string;
+  complemento?: string;
+  bairro?: string;
+  cidade?: string;
+  uf?: string;
+  estado?: string;
 };
 
 const formularioInicial: Formulario = {
@@ -39,67 +57,95 @@ const formularioInicial: Formulario = {
   bairro: "",
   cidade: "",
   uf: "",
-  responsavel: "",
+  nomeResponsavel: "",
   email: "",
   telefone: "",
-  aceitaContato: false,
 };
 
-const estados = [
-  "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO",
-  "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI",
-  "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO",
-];
-
 const classeInput =
-  "mt-2 h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 outline-none transition focus:border-[#14b8a6] focus:ring-4 focus:ring-[#14b8a6]/10";
+  "mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[#119b92] focus:ring-2 focus:ring-[#119b92]/20";
 
 function somenteNumeros(valor: string) {
   return valor.replace(/\D/g, "");
 }
 
 function formatarCep(valor: string) {
-  const numeros = somenteNumeros(valor).slice(0, 8);
-
-  return numeros.length > 5
-    ? `${numeros.slice(0, 5)}-${numeros.slice(5)}`
-    : numeros;
-}
-
-function formatarCnpj(valor: string) {
-  const numeros = somenteNumeros(valor).slice(0, 14);
-
-  return numeros
-    .replace(/^(\d{2})(\d)/, "$1.$2")
-    .replace(/^(\d{2})\.(\d{3})(\d)/, "$1.$2.$3")
-    .replace(/\.(\d{3})(\d)/, ".$1/$2")
-    .replace(/(\d{4})(\d)/, "$1-$2");
+  return somenteNumeros(valor)
+    .slice(0, 8)
+    .replace(/^(\d{5})(\d)/, "$1-$2");
 }
 
 function formatarTelefone(valor: string) {
-  const numeros = somenteNumeros(valor).slice(0, 11);
+  const telefone = somenteNumeros(valor).slice(0, 11);
 
-  if (numeros.length <= 10) {
-    return numeros
+  if (telefone.length <= 10) {
+    return telefone
       .replace(/^(\d{2})(\d)/, "($1) $2")
       .replace(/(\d{4})(\d)/, "$1-$2");
   }
 
-  return numeros
+  return telefone
     .replace(/^(\d{2})(\d)/, "($1) $2")
     .replace(/(\d{5})(\d)/, "$1-$2");
+}
+
+function obterDadosEmpresa(dados: Record<string, unknown>): DadosEmpresa {
+  const empresa =
+    (dados.empresa as Record<string, unknown> | undefined) ??
+    (dados.data as Record<string, unknown> | undefined) ??
+    dados;
+
+  return {
+    razaoSocial: String(
+      empresa.razaoSocial ??
+        empresa.razao_social ??
+        empresa.nome ??
+        "",
+    ),
+    nomeFantasia: String(
+      empresa.nomeFantasia ??
+        empresa.nome_fantasia ??
+        empresa.fantasia ??
+        "",
+    ),
+    cep: String(empresa.cep ?? ""),
+    logradouro: String(
+      empresa.logradouro ??
+        empresa.endereco ??
+        empresa.street ??
+        "",
+    ),
+    numero: String(empresa.numero ?? ""),
+    complemento: String(empresa.complemento ?? ""),
+    bairro: String(empresa.bairro ?? ""),
+    cidade: String(
+      empresa.cidade ??
+        empresa.municipio ??
+        "",
+    ),
+    uf: String(
+      empresa.uf ??
+        empresa.estado ??
+        "",
+    ),
+  };
 }
 
 export default function SolicitarAcessoPage() {
   const [formulario, setFormulario] =
     useState<Formulario>(formularioInicial);
+
   const [buscandoCep, setBuscandoCep] = useState(false);
+  const [buscandoCnpj, setBuscandoCnpj] = useState(false);
+  const [mensagemCnpj, setMensagemCnpj] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [enviado, setEnviado] = useState(false);
   const [erro, setErro] = useState("");
 
   function atualizarCampo(
-    evento: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
+    evento: ChangeEvent<
+      HTMLInputElement | HTMLSelectElement
+    >,
   ) {
     const nome = evento.target.name as keyof Formulario;
     const valor = evento.target.value;
@@ -110,25 +156,142 @@ export default function SolicitarAcessoPage() {
     }));
   }
 
+  async function buscarEmpresa(valorCnpj: string) {
+    const cnpj = normalizarCnpj(valorCnpj);
+
+    if (cnpj.length !== 14) {
+      setMensagemCnpj("");
+      return;
+    }
+
+    if (!cnpjValido(cnpj)) {
+      setMensagemCnpj(
+        "CNPJ inválido. Confira os caracteres e os dígitos verificadores.",
+      );
+      return;
+    }
+
+    setBuscandoCnpj(true);
+    setMensagemCnpj("");
+    setErro("");
+
+    try {
+      const resposta = await fetch(
+        `/api/cnpj/${encodeURIComponent(cnpj)}`,
+      );
+
+      const dados = (await resposta.json()) as Record<
+        string,
+        unknown
+      >;
+
+      if (!resposta.ok) {
+        throw new Error(
+          String(
+            dados.error ??
+              dados.message ??
+              "Não foi possível consultar o CNPJ.",
+          ),
+        );
+      }
+
+      const empresa = obterDadosEmpresa(dados);
+
+      const encontrouEmpresa = Object.values(empresa).some(
+        (valor) => Boolean(valor),
+      );
+
+      if (!encontrouEmpresa) {
+        setMensagemCnpj(
+          "Empresa não encontrada. Complete os dados manualmente.",
+        );
+        return;
+      }
+
+      setFormulario((atual) => ({
+        ...atual,
+        razaoSocial:
+          empresa.razaoSocial || atual.razaoSocial,
+        nomeFantasia:
+          empresa.nomeFantasia || atual.nomeFantasia,
+        cep: empresa.cep
+          ? formatarCep(empresa.cep)
+          : atual.cep,
+        logradouro:
+          empresa.logradouro || atual.logradouro,
+        numero: empresa.numero || atual.numero,
+        complemento:
+          empresa.complemento || atual.complemento,
+        bairro: empresa.bairro || atual.bairro,
+        cidade: empresa.cidade || atual.cidade,
+        uf: empresa.uf || atual.uf,
+      }));
+
+      setMensagemCnpj(
+        "Dados da empresa encontrados com sucesso.",
+      );
+    } catch (erroBusca) {
+      setMensagemCnpj(
+        erroBusca instanceof Error
+          ? erroBusca.message
+          : "Não foi possível consultar o CNPJ.",
+      );
+    } finally {
+      setBuscandoCnpj(false);
+    }
+  }
+
+  function atualizarCnpj(
+    evento: ChangeEvent<HTMLInputElement>,
+  ) {
+    const cnpj = formatarCnpj(evento.target.value);
+
+    setFormulario((atual) => ({
+      ...atual,
+      cnpj,
+    }));
+
+    setMensagemCnpj("");
+
+    if (normalizarCnpj(cnpj).length === 14) {
+      void buscarEmpresa(cnpj);
+    }
+  }
+
   async function buscarEndereco(cep: string) {
     setBuscandoCep(true);
     setErro("");
 
     try {
       const resposta = await fetch(`/api/cep/${cep}`);
-      const dados = await resposta.json();
+      const dados = (await resposta.json()) as Record<
+        string,
+        unknown
+      >;
 
       if (!resposta.ok) {
-        throw new Error(dados.error ?? "CEP não encontrado.");
+        throw new Error(
+          String(
+            dados.error ?? "CEP não encontrado.",
+          ),
+        );
       }
 
       setFormulario((atual) => ({
         ...atual,
-        logradouro: dados.logradouro ?? "",
-        complemento: atual.complemento || dados.complemento || "",
-        bairro: dados.bairro ?? "",
-        cidade: dados.cidade ?? "",
-        uf: dados.uf ?? "",
+        logradouro: String(
+          dados.logradouro ?? atual.logradouro,
+        ),
+        complemento:
+          atual.complemento ||
+          String(dados.complemento ?? ""),
+        bairro: String(dados.bairro ?? atual.bairro),
+        cidade: String(
+          dados.cidade ??
+            dados.localidade ??
+            atual.cidade,
+        ),
+        uf: String(dados.uf ?? atual.uf),
       }));
     } catch (erroBusca) {
       setErro(
@@ -141,7 +304,9 @@ export default function SolicitarAcessoPage() {
     }
   }
 
-  function atualizarCep(evento: ChangeEvent<HTMLInputElement>) {
+  function atualizarCep(
+    evento: ChangeEvent<HTMLInputElement>,
+  ) {
     const cep = formatarCep(evento.target.value);
 
     setFormulario((atual) => ({
@@ -149,10 +314,8 @@ export default function SolicitarAcessoPage() {
       cep,
     }));
 
-    const cepNumerico = somenteNumeros(cep);
-
-    if (cepNumerico.length === 8) {
-      void buscarEndereco(cepNumerico);
+    if (somenteNumeros(cep).length === 8) {
+      void buscarEndereco(somenteNumeros(cep));
     }
   }
 
@@ -164,19 +327,34 @@ export default function SolicitarAcessoPage() {
     setErro("");
 
     try {
-      const resposta = await fetch("/api/solicitacoes", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(formulario),
-      });
+      if (!cnpjValido(formulario.cnpj)) {
+        throw new Error(
+          "Informe um CNPJ válido antes de enviar.",
+        );
+      }
 
-      const dados = await resposta.json();
+      const resposta = await fetch(
+        "/api/solicitacoes",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(formulario),
+        },
+      );
+
+      const dados = (await resposta.json()) as Record<
+        string,
+        unknown
+      >;
 
       if (!resposta.ok) {
         throw new Error(
-          dados.error ?? "Não foi possível enviar a solicitação.",
+          String(
+            dados.error ??
+              "Não foi possível enviar a solicitação.",
+          ),
         );
       }
 
@@ -204,131 +382,168 @@ export default function SolicitarAcessoPage() {
             Cadastro corporativo
           </p>
 
-          <h1 className="mt-3 text-3xl font-bold text-[#10233f]">
-            Solicitação recebida com sucesso
+          <h1 className="mt-3 text-3xl font-bold text-[#0b1f3a]">
+            Solicitação enviada
           </h1>
 
-          <p className="mt-4 leading-7 text-slate-500">
-            Recebemos os dados da sua empresa. Nossa equipe fará a análise do
-            cadastro e entrará em contato pelo e-mail ou telefone informado.
+          <p className="mt-4 text-slate-600">
+            Recebemos os dados da sua empresa. Nossa equipe
+            analisará a solicitação e entrará em contato.
           </p>
-
-          <Link
-            href="/"
-            className="mt-8 inline-flex rounded-xl bg-[#14b8a6] px-6 py-3 font-bold text-white"
-          >
-            Voltar para a página inicial
-          </Link>
         </section>
       </main>
     );
   }
 
   return (
-    <main className="min-h-screen bg-[#f5f7fa] px-6 py-10 text-[#10233f]">
-      <div className="mx-auto max-w-5xl">
-        <Link href="/" className="text-2xl font-black tracking-tight">
-          Voa<span className="text-[#14b8a6]">rix</span>
-        </Link>
-
-        <section className="mt-10 rounded-[2rem] bg-white p-7 shadow-xl shadow-[#0b1f3a]/10 sm:p-10">
-          <h1 className="text-3xl font-bold">
-            Cadastre sua empresa na Voarix
-          </h1>
-
-          <p className="mt-2 text-slate-500">
-            Informe os dados para iniciar o atendimento comercial.
+    <main className="min-h-screen bg-[#f5f7fa] px-6 py-10">
+      <section className="mx-auto max-w-4xl">
+        <div className="mb-8">
+          <p className="text-sm font-bold uppercase tracking-[0.18em] text-[#119b92]">
+            Cadastro corporativo
           </p>
 
-          <form
-            onSubmit={enviarSolicitacao}
-            className="mt-8 space-y-6"
-          >
-            <div className="grid gap-5 sm:grid-cols-2">
-              <label className="block text-sm font-semibold">
-                Razão social
-                <input
-                  required
-                  name="razaoSocial"
-                  value={formulario.razaoSocial}
-                  onChange={atualizarCampo}
-                  className={classeInput}
-                />
-              </label>
+          <h1 className="mt-3 text-3xl font-bold text-[#0b1f3a] sm:text-4xl">
+            Solicite acesso à plataforma
+          </h1>
 
-              <label className="block text-sm font-semibold">
-                Nome fantasia
-                <input
-                  required
-                  name="nomeFantasia"
-                  value={formulario.nomeFantasia}
-                  onChange={atualizarCampo}
-                  className={classeInput}
-                />
-              </label>
-            </div>
+          <p className="mt-3 max-w-2xl text-slate-600">
+            Informe os dados da sua empresa. Após a análise,
+            nossa equipe entrará em contato.
+          </p>
+        </div>
 
-            <div className="grid gap-5 sm:grid-cols-2">
-              <label className="block text-sm font-semibold">
-                CNPJ
-                <input
-                  required
-                  name="cnpj"
-                  value={formulario.cnpj}
-                  onChange={(evento) =>
-                    setFormulario((atual) => ({
-                      ...atual,
-                      cnpj: formatarCnpj(evento.target.value),
-                    }))
-                  }
-                  inputMode="numeric"
-                  placeholder="00.000.000/0000-00"
-                  className={classeInput}
-                />
-              </label>
+        <form
+          onSubmit={enviarSolicitacao}
+          className="rounded-[2rem] bg-white p-6 shadow-xl shadow-[#0b1f3a]/10 sm:p-10"
+        >
+          <div className="space-y-8">
+            <section>
+              <h2 className="text-xl font-bold text-[#0b1f3a]">
+                Dados da empresa
+              </h2>
 
-              <label className="block text-sm font-semibold">
-                Segmento
-                <select
-                  required
-                  name="segmento"
-                  value={formulario.segmento}
-                  onChange={atualizarCampo}
-                  className={classeInput}
-                >
-                  <option value="">Selecione</option>
-                  <option value="agencia">Agência de viagens</option>
-                  <option value="corporativo">Turismo corporativo</option>
-                  <option value="lazer">Turismo de lazer</option>
-                  <option value="operadora">Operadora</option>
-                  <option value="outro">Outro</option>
-                </select>
-              </label>
-            </div>
+              <div className="mt-5 grid gap-5 sm:grid-cols-2">
+                <label className="block text-sm font-semibold">
+                  CNPJ
+                  <input
+                    required
+                    name="cnpj"
+                    value={formulario.cnpj}
+                    onChange={atualizarCnpj}
+                    inputMode="text"
+                    autoCapitalize="characters"
+                    placeholder="AA.AAA.AAA/AAAA-00"
+                    className={classeInput}
+                  />
 
-            <label className="block text-sm font-semibold">
-              Quantidade de colaboradores
-              <select
-                required
-                name="colaboradores"
-                value={formulario.colaboradores}
-                onChange={atualizarCampo}
-                className={classeInput}
-              >
-                <option value="">Selecione uma faixa</option>
-                <option value="1-10">1 a 10 colaboradores</option>
-                <option value="11-50">11 a 50 colaboradores</option>
-                <option value="51-200">51 a 200 colaboradores</option>
-                <option value="201-500">201 a 500 colaboradores</option>
-                <option value="501-1000">501 a 1.000 colaboradores</option>
-                <option value="1000+">Mais de 1.000 colaboradores</option>
-              </select>
-            </label>
+                  {buscandoCnpj && (
+                    <span className="mt-2 block text-xs font-medium text-slate-500">
+                      Consultando os dados da empresa...
+                    </span>
+                  )}
 
-            <div className="border-t border-slate-200 pt-6">
-              <h2 className="text-xl font-bold">Endereço completo</h2>
+                  {!buscandoCnpj && mensagemCnpj && (
+                    <span
+                      className={`mt-2 block text-xs font-medium ${
+                        mensagemCnpj.includes("sucesso")
+                          ? "text-[#119b92]"
+                          : "text-amber-700"
+                      }`}
+                    >
+                      {mensagemCnpj}
+                    </span>
+                  )}
+                </label>
 
-              <div className="mt-4 grid gap-5 sm:grid-cols-2">
+                <label className="block text-sm font-semibold">
+                  Razão social
+                  <input
+                    required
+                    name="razaoSocial"
+                    value={formulario.razaoSocial}
+                    onChange={atualizarCampo}
+                    className={classeInput}
+                  />
+                </label>
+
+                <label className="block text-sm font-semibold">
+                  Nome fantasia
+                  <input
+                    name="nomeFantasia"
+                    value={formulario.nomeFantasia}
+                    onChange={atualizarCampo}
+                    className={classeInput}
+                  />
+                </label>
+
+                <label className="block text-sm font-semibold">
+                  Segmento
+                  <select
+                    required
+                    name="segmento"
+                    value={formulario.segmento}
+                    onChange={atualizarCampo}
+                    className={classeInput}
+                  >
+                    <option value="">Selecione</option>
+                    <option value="agencia">
+                      Agência de viagens
+                    </option>
+                    <option value="corporativo">
+                      Turismo corporativo
+                    </option>
+                    <option value="lazer">
+                      Turismo de lazer
+                    </option>
+                    <option value="operadora">
+                      Operadora
+                    </option>
+                    <option value="outro">Outro</option>
+                  </select>
+                </label>
+
+                <label className="block text-sm font-semibold sm:col-span-2">
+                  Quantidade de colaboradores
+                  <select
+                    required
+                    name="colaboradores"
+                    value={formulario.colaboradores}
+                    onChange={atualizarCampo}
+                    className={classeInput}
+                  >
+                    <option value="">
+                      Selecione uma faixa
+                    </option>
+                    <option value="1-10">
+                      1 a 10 colaboradores
+                    </option>
+                    <option value="11-50">
+                      11 a 50 colaboradores
+                    </option>
+                    <option value="51-200">
+                      51 a 200 colaboradores
+                    </option>
+                    <option value="201-500">
+                      201 a 500 colaboradores
+                    </option>
+                    <option value="501-1000">
+                      501 a 1.000 colaboradores
+                    </option>
+                    <option value="1000+">
+                      Mais de 1.000 colaboradores
+                    </option>
+                  </select>
+                </label>
+              </div>
+            </section>
+
+            <section>
+              <h2 className="text-xl font-bold text-[#0b1f3a]">
+                Endereço da empresa
+              </h2>
+
+              <div className="mt-5 grid gap-5 sm:grid-cols-2">
                 <label className="block text-sm font-semibold">
                   CEP
                   <input
@@ -337,14 +552,59 @@ export default function SolicitarAcessoPage() {
                     value={formulario.cep}
                     onChange={atualizarCep}
                     inputMode="numeric"
-                    maxLength={9}
                     placeholder="00000-000"
+                    className={classeInput}
+                  />
+                  {buscandoCep && (
+                    <span className="mt-2 block text-xs font-medium text-slate-500">
+                      Consultando endereço...
+                    </span>
+                  )}
+                </label>
+
+                <label className="block text-sm font-semibold">
+                  Estado
+                  <input
+                    required
+                    name="uf"
+                    maxLength={2}
+                    value={formulario.uf}
+                    onChange={(evento) =>
+                      setFormulario((atual) => ({
+                        ...atual,
+                        uf: evento.target.value
+                          .toUpperCase()
+                          .slice(0, 2),
+                      }))
+                    }
                     className={classeInput}
                   />
                 </label>
 
                 <label className="block text-sm font-semibold">
-                  Logradouro
+                  Cidade
+                  <input
+                    required
+                    name="cidade"
+                    value={formulario.cidade}
+                    onChange={atualizarCampo}
+                    className={classeInput}
+                  />
+                </label>
+
+                <label className="block text-sm font-semibold">
+                  Bairro
+                  <input
+                    required
+                    name="bairro"
+                    value={formulario.bairro}
+                    onChange={atualizarCampo}
+                    className={classeInput}
+                  />
+                </label>
+
+                <label className="block text-sm font-semibold sm:col-span-2">
+                  Endereço
                   <input
                     required
                     name="logradouro"
@@ -374,66 +634,28 @@ export default function SolicitarAcessoPage() {
                     className={classeInput}
                   />
                 </label>
-
-                <label className="block text-sm font-semibold">
-                  Bairro
-                  <input
-                    required
-                    name="bairro"
-                    value={formulario.bairro}
-                    onChange={atualizarCampo}
-                    className={classeInput}
-                  />
-                </label>
-
-                <label className="block text-sm font-semibold">
-                  Cidade
-                  <input
-                    required
-                    name="cidade"
-                    value={formulario.cidade}
-                    onChange={atualizarCampo}
-                    className={classeInput}
-                  />
-                </label>
-
-                <label className="block text-sm font-semibold sm:col-span-2">
-                  Estado
-                  <select
-                    required
-                    name="uf"
-                    value={formulario.uf}
-                    onChange={atualizarCampo}
-                    className={classeInput}
-                  >
-                    <option value="">Selecione o estado</option>
-                    {estados.map((estado) => (
-                      <option key={estado} value={estado}>
-                        {estado}
-                      </option>
-                    ))}
-                  </select>
-                </label>
               </div>
-            </div>
+            </section>
 
-            <div className="border-t border-slate-200 pt-6">
-              <h2 className="text-xl font-bold">Dados do responsável</h2>
-
-              <label className="mt-4 block text-sm font-semibold">
-                Nome completo
-                <input
-                  required
-                  name="responsavel"
-                  value={formulario.responsavel}
-                  onChange={atualizarCampo}
-                  className={classeInput}
-                />
-              </label>
+            <section>
+              <h2 className="text-xl font-bold text-[#0b1f3a]">
+                Dados do responsável
+              </h2>
 
               <div className="mt-5 grid gap-5 sm:grid-cols-2">
+                <label className="block text-sm font-semibold sm:col-span-2">
+                  Nome do responsável
+                  <input
+                    required
+                    name="nomeResponsavel"
+                    value={formulario.nomeResponsavel}
+                    onChange={atualizarCampo}
+                    className={classeInput}
+                  />
+                </label>
+
                 <label className="block text-sm font-semibold">
-                  E-mail corporativo
+                  E-mail
                   <input
                     required
                     type="email"
@@ -445,65 +667,47 @@ export default function SolicitarAcessoPage() {
                 </label>
 
                 <label className="block text-sm font-semibold">
-                  Telefone/WhatsApp
+                  Telefone
                   <input
-                    required
-                    type="tel"
                     name="telefone"
                     value={formulario.telefone}
                     onChange={(evento) =>
                       setFormulario((atual) => ({
                         ...atual,
-                        telefone: formatarTelefone(evento.target.value),
+                        telefone: formatarTelefone(
+                          evento.target.value,
+                        ),
                       }))
                     }
+                    inputMode="tel"
+                    placeholder="(00) 00000-0000"
                     className={classeInput}
                   />
                 </label>
               </div>
-            </div>
-
-            <label className="flex items-start gap-3 text-sm leading-6 text-slate-600">
-              <input
-                required
-                type="checkbox"
-                checked={formulario.aceitaContato}
-                onChange={(evento) =>
-                  setFormulario((atual) => ({
-                    ...atual,
-                    aceitaContato: evento.target.checked,
-                  }))
-                }
-                className="mt-1"
-              />
-
-              <span>
-                Aceito receber contato para avaliação, proposta e contrato de
-                prestação de serviços.
-              </span>
-            </label>
+            </section>
 
             {erro && (
-              <p
+              <div
                 role="alert"
-                className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700"
+                className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
               >
                 {erro}
-              </p>
+              </div>
             )}
 
             <button
               type="submit"
-              disabled={buscandoCep || enviando}
-              className="w-full rounded-2xl bg-[#14b8a6] py-4 font-bold text-white disabled:cursor-not-allowed disabled:opacity-60"
+              disabled={enviando || buscandoCnpj}
+              className="w-full rounded-xl bg-[#119b92] px-5 py-3.5 text-sm font-bold text-white transition hover:bg-[#0d827b] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {enviando
                 ? "Enviando solicitação..."
-                : "Solicitar cadastro da empresa"}
+                : "Solicitar acesso"}
             </button>
-          </form>
-        </section>
-      </div>
+          </div>
+        </form>
+      </section>
     </main>
   );
 }
