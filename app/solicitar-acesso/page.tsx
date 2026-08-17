@@ -3,6 +3,7 @@
 import {
   ChangeEvent,
   FormEvent,
+  useRef,
   useState,
 } from "react";
 
@@ -35,13 +36,11 @@ type DadosEmpresa = {
   nomeFantasia?: string;
   cep?: string;
   logradouro?: string;
-  endereco?: string;
   numero?: string;
   complemento?: string;
   bairro?: string;
   cidade?: string;
   uf?: string;
-  estado?: string;
 };
 
 const formularioInicial: Formulario = {
@@ -89,7 +88,9 @@ function formatarTelefone(valor: string) {
     .replace(/(\d{5})(\d)/, "$1-$2");
 }
 
-function obterDadosEmpresa(dados: Record<string, unknown>): DadosEmpresa {
+function obterDadosEmpresa(
+  dados: Record<string, unknown>,
+): DadosEmpresa {
   const empresa =
     (dados.empresa as Record<string, unknown> | undefined) ??
     (dados.data as Record<string, unknown> | undefined) ??
@@ -121,6 +122,7 @@ function obterDadosEmpresa(dados: Record<string, unknown>): DadosEmpresa {
     cidade: String(
       empresa.cidade ??
         empresa.municipio ??
+        empresa.localidade ??
         "",
     ),
     uf: String(
@@ -131,6 +133,13 @@ function obterDadosEmpresa(dados: Record<string, unknown>): DadosEmpresa {
   };
 }
 
+function consultaCancelada(erro: unknown) {
+  return (
+    erro instanceof Error &&
+    erro.name === "AbortError"
+  );
+}
+
 export default function SolicitarAcessoPage() {
   const [formulario, setFormulario] =
     useState<Formulario>(formularioInicial);
@@ -138,29 +147,24 @@ export default function SolicitarAcessoPage() {
   const [buscandoCep, setBuscandoCep] = useState(false);
   const [buscandoCnpj, setBuscandoCnpj] = useState(false);
   const [mensagemCnpj, setMensagemCnpj] = useState("");
+  const [mensagemCep, setMensagemCep] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [enviado, setEnviado] = useState(false);
   const [erro, setErro] = useState("");
 
-  function atualizarCampo(
-    evento: ChangeEvent<
-      HTMLInputElement | HTMLSelectElement
-    >,
-  ) {
-    const nome = evento.target.name as keyof Formulario;
-    const valor = evento.target.value;
+  const controladorCnpjRef =
+    useRef<AbortController | null>(null);
 
-    setFormulario((atual) => ({
-      ...atual,
-      [nome]: valor,
-    }));
-  }
+  const controladorCepRef =
+    useRef<AbortController | null>(null);
+
+  const ultimoCnpjConsultadoRef = useRef("");
+  const ultimoCepConsultadoRef = useRef("");
 
   async function buscarEmpresa(valorCnpj: string) {
     const cnpj = normalizarCnpj(valorCnpj);
 
     if (cnpj.length !== 14) {
-      setMensagemCnpj("");
       return;
     }
 
@@ -171,6 +175,19 @@ export default function SolicitarAcessoPage() {
       return;
     }
 
+    if (
+      ultimoCnpjConsultadoRef.current === cnpj
+    ) {
+      return;
+    }
+
+    controladorCnpjRef.current?.abort();
+
+    const controlador = new AbortController();
+
+    controladorCnpjRef.current = controlador;
+    ultimoCnpjConsultadoRef.current = cnpj;
+
     setBuscandoCnpj(true);
     setMensagemCnpj("");
     setErro("");
@@ -178,6 +195,14 @@ export default function SolicitarAcessoPage() {
     try {
       const resposta = await fetch(
         `/api/cnpj/${encodeURIComponent(cnpj)}`,
+        {
+          method: "GET",
+          headers: {
+            Accept: "application/json",
+          },
+          cache: "no-store",
+          signal: controlador.signal,
+        },
       );
 
       const dados = (await resposta.json()) as Record<
@@ -195,18 +220,17 @@ export default function SolicitarAcessoPage() {
         );
       }
 
-      const empresa = obterDadosEmpresa(dados);
-
-      const encontrouEmpresa = Object.values(empresa).some(
-        (valor) => Boolean(valor),
-      );
-
-      if (!encontrouEmpresa) {
+      if (dados.empresaEncontrada !== true) {
         setMensagemCnpj(
-          "Empresa não encontrada. Complete os dados manualmente.",
+          String(
+            dados.mensagem ??
+              "Complete os dados da empresa manualmente.",
+          ),
         );
         return;
       }
+
+      const empresa = obterDadosEmpresa(dados);
 
       setFormulario((atual) => ({
         ...atual,
@@ -231,13 +255,24 @@ export default function SolicitarAcessoPage() {
         "Dados da empresa encontrados com sucesso.",
       );
     } catch (erroBusca) {
+      if (consultaCancelada(erroBusca)) {
+        return;
+      }
+
+      ultimoCnpjConsultadoRef.current = "";
+
       setMensagemCnpj(
         erroBusca instanceof Error
           ? erroBusca.message
           : "Não foi possível consultar o CNPJ.",
       );
     } finally {
-      setBuscandoCnpj(false);
+      if (
+        controladorCnpjRef.current === controlador
+      ) {
+        controladorCnpjRef.current = null;
+        setBuscandoCnpj(false);
+      }
     }
   }
 
@@ -245,6 +280,7 @@ export default function SolicitarAcessoPage() {
     evento: ChangeEvent<HTMLInputElement>,
   ) {
     const cnpj = formatarCnpj(evento.target.value);
+    const cnpjNormalizado = normalizarCnpj(cnpj);
 
     setFormulario((atual) => ({
       ...atual,
@@ -253,17 +289,54 @@ export default function SolicitarAcessoPage() {
 
     setMensagemCnpj("");
 
-    if (normalizarCnpj(cnpj).length === 14) {
-      void buscarEmpresa(cnpj);
+    if (cnpjNormalizado.length !== 14) {
+      controladorCnpjRef.current?.abort();
+      controladorCnpjRef.current = null;
+      ultimoCnpjConsultadoRef.current = "";
+      setBuscandoCnpj(false);
+      return;
     }
+
+    void buscarEmpresa(cnpj);
   }
 
   async function buscarEndereco(cep: string) {
+    const cepNormalizado = somenteNumeros(cep);
+
+    if (cepNormalizado.length !== 8) {
+      return;
+    }
+
+    if (
+      ultimoCepConsultadoRef.current === cepNormalizado
+    ) {
+      return;
+    }
+
+    controladorCepRef.current?.abort();
+
+    const controlador = new AbortController();
+
+    controladorCepRef.current = controlador;
+    ultimoCepConsultadoRef.current = cepNormalizado;
+
     setBuscandoCep(true);
+    setMensagemCep("");
     setErro("");
 
     try {
-      const resposta = await fetch(`/api/cep/${cep}`);
+      const resposta = await fetch(
+        `/api/cep/${encodeURIComponent(cepNormalizado)}`,
+        {
+          method: "GET",
+          headers: {
+            Accept: "application/json",
+          },
+          cache: "no-store",
+          signal: controlador.signal,
+        },
+      );
+
       const dados = (await resposta.json()) as Record<
         string,
         unknown
@@ -272,7 +345,8 @@ export default function SolicitarAcessoPage() {
       if (!resposta.ok) {
         throw new Error(
           String(
-            dados.error ?? "CEP não encontrado.",
+            dados.error ??
+              "CEP não encontrado.",
           ),
         );
       }
@@ -285,7 +359,9 @@ export default function SolicitarAcessoPage() {
         complemento:
           atual.complemento ||
           String(dados.complemento ?? ""),
-        bairro: String(dados.bairro ?? atual.bairro),
+        bairro: String(
+          dados.bairro ?? atual.bairro,
+        ),
         cidade: String(
           dados.cidade ??
             dados.localidade ??
@@ -293,14 +369,29 @@ export default function SolicitarAcessoPage() {
         ),
         uf: String(dados.uf ?? atual.uf),
       }));
+
+      setMensagemCep(
+        "Endereço preenchido automaticamente.",
+      );
     } catch (erroBusca) {
-      setErro(
+      if (consultaCancelada(erroBusca)) {
+        return;
+      }
+
+      ultimoCepConsultadoRef.current = "";
+
+      setMensagemCep(
         erroBusca instanceof Error
           ? erroBusca.message
           : "Não foi possível consultar o CEP.",
       );
     } finally {
-      setBuscandoCep(false);
+      if (
+        controladorCepRef.current === controlador
+      ) {
+        controladorCepRef.current = null;
+        setBuscandoCep(false);
+      }
     }
   }
 
@@ -314,9 +405,33 @@ export default function SolicitarAcessoPage() {
       cep,
     }));
 
-    if (somenteNumeros(cep).length === 8) {
-      void buscarEndereco(somenteNumeros(cep));
+    setMensagemCep("");
+
+    const cepNormalizado = somenteNumeros(cep);
+
+    if (cepNormalizado.length !== 8) {
+      controladorCepRef.current?.abort();
+      controladorCepRef.current = null;
+      ultimoCepConsultadoRef.current = "";
+      setBuscandoCep(false);
+      return;
     }
+
+    void buscarEndereco(cepNormalizado);
+  }
+
+  function atualizarCampo(
+    evento: ChangeEvent<
+      HTMLInputElement | HTMLSelectElement
+    >,
+  ) {
+    const nome = evento.target.name as keyof Formulario;
+    const valor = evento.target.value;
+
+    setFormulario((atual) => ({
+      ...atual,
+      [nome]: valor,
+    }));
   }
 
   async function enviarSolicitacao(
@@ -339,6 +454,7 @@ export default function SolicitarAcessoPage() {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            Accept: "application/json",
           },
           body: JSON.stringify(formulario),
         },
@@ -438,13 +554,19 @@ export default function SolicitarAcessoPage() {
                   />
 
                   {buscandoCnpj && (
-                    <span className="mt-2 block text-xs font-medium text-slate-500">
+                    <span
+                      role="status"
+                      aria-live="polite"
+                      className="mt-2 block text-xs font-medium text-slate-500"
+                    >
                       Consultando os dados da empresa...
                     </span>
                   )}
 
                   {!buscandoCnpj && mensagemCnpj && (
                     <span
+                      role="status"
+                      aria-live="polite"
                       className={`mt-2 block text-xs font-medium ${
                         mensagemCnpj.includes("sucesso")
                           ? "text-[#119b92]"
@@ -555,9 +677,28 @@ export default function SolicitarAcessoPage() {
                     placeholder="00000-000"
                     className={classeInput}
                   />
+
                   {buscandoCep && (
-                    <span className="mt-2 block text-xs font-medium text-slate-500">
+                    <span
+                      role="status"
+                      aria-live="polite"
+                      className="mt-2 block text-xs font-medium text-slate-500"
+                    >
                       Consultando endereço...
+                    </span>
+                  )}
+
+                  {!buscandoCep && mensagemCep && (
+                    <span
+                      role="status"
+                      aria-live="polite"
+                      className={`mt-2 block text-xs font-medium ${
+                        mensagemCep.includes("preenchido")
+                          ? "text-[#119b92]"
+                          : "text-amber-700"
+                      }`}
+                    >
+                      {mensagemCep}
                     </span>
                   )}
                 </label>
@@ -698,7 +839,11 @@ export default function SolicitarAcessoPage() {
 
             <button
               type="submit"
-              disabled={enviando || buscandoCnpj}
+              disabled={
+                enviando ||
+                buscandoCnpj ||
+                buscandoCep
+              }
               className="w-full rounded-xl bg-[#119b92] px-5 py-3.5 text-sm font-bold text-white transition hover:bg-[#0d827b] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {enviando
