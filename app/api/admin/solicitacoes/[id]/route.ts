@@ -13,19 +13,25 @@ const statusValidos = [
 
 type StatusValido = (typeof statusValidos)[number];
 
-type ContextoRota = {
-  params: Promise<{
-    id: string;
-  }>;
-};
-
 function statusValido(status: string): status is StatusValido {
-  return statusValidos.includes(status as StatusValido);
+  switch (status) {
+    case "RECEBIDA":
+    case "EM_ANALISE":
+    case "APROVADA":
+    case "REJEITADA":
+      return true;
+    default:
+      return false;
+  }
 }
 
 export async function PATCH(
   request: NextRequest,
-  contexto: ContextoRota,
+  contexto: {
+    params: Promise<{
+      id: string;
+    }>;
+  },
 ) {
   const erroAutorizacao = verificarAcessoAdmin(request);
 
@@ -33,12 +39,13 @@ export async function PATCH(
     return erroAutorizacao;
   }
 
-  const { id } = await contexto.params;
+  const parametros = await contexto.params;
+  const id = parametros.id.trim();
 
-  if (!id.trim()) {
+  if (!id) {
     return NextResponse.json(
       {
-        erro: "Identificador da solicitação não informado.",
+        erro: "Identificador da solicitacao nao informado.",
       },
       {
         status: 400,
@@ -53,7 +60,7 @@ export async function PATCH(
   } catch {
     return NextResponse.json(
       {
-        erro: "O corpo da requisição precisa ser um JSON válido.",
+        erro: "O corpo da requisicao precisa ser um JSON valido.",
       },
       {
         status: 400,
@@ -61,10 +68,14 @@ export async function PATCH(
     );
   }
 
-  if (!corpo || typeof corpo !== "object") {
+  if (
+    !corpo ||
+    typeof corpo !== "object" ||
+    Array.isArray(corpo)
+  ) {
     return NextResponse.json(
       {
-        erro: "O corpo da requisição é inválido.",
+        erro: "O corpo da requisicao e invalido.",
       },
       {
         status: 400,
@@ -72,7 +83,10 @@ export async function PATCH(
     );
   }
 
-  const dados = corpo as Record<string, unknown>;
+  const dados = corpo as {
+    status?: unknown;
+    justificativa?: unknown;
+  };
 
   const status =
     typeof dados.status === "string"
@@ -87,7 +101,7 @@ export async function PATCH(
   if (!statusValido(status)) {
     return NextResponse.json(
       {
-        erro: "Status inválido.",
+        erro: "Status invalido.",
         statusValidos,
       },
       {
@@ -99,7 +113,7 @@ export async function PATCH(
   if (!justificativa) {
     return NextResponse.json(
       {
-        erro: "A justificativa da análise é obrigatória.",
+        erro: "A justificativa da analise e obrigatoria.",
       },
       {
         status: 400,
@@ -107,10 +121,10 @@ export async function PATCH(
     );
   }
 
-  if (justificativa.length > 2000) {
+  if (justificativa.substring(0, 2001) !== justificativa) {
     return NextResponse.json(
       {
-        erro: "A justificativa deve ter no máximo 2000 caracteres.",
+        erro: "A justificativa deve ter no maximo 2000 caracteres.",
       },
       {
         status: 400,
@@ -123,7 +137,7 @@ export async function PATCH(
 
   try {
     const solicitacao = await prisma.$transaction(async (tx) => {
-      const solicitacaoExistente =
+      const existente =
         await tx.registrationRequest.findUnique({
           where: {
             id,
@@ -133,7 +147,7 @@ export async function PATCH(
           },
         });
 
-      if (!solicitacaoExistente) {
+      if (!existente) {
         return null;
       }
 
@@ -180,7 +194,7 @@ export async function PATCH(
     if (!solicitacao) {
       return NextResponse.json(
         {
-          erro: "Solicitação não encontrada.",
+          erro: "Solicitacao nao encontrada.",
         },
         {
           status: 404,
@@ -190,7 +204,7 @@ export async function PATCH(
 
     return NextResponse.json(
       {
-        mensagem: "Solicitação atualizada com sucesso.",
+        mensagem: "Solicitacao atualizada com sucesso.",
         dados: solicitacao,
       },
       {
@@ -199,17 +213,17 @@ export async function PATCH(
     );
   } catch (erro) {
     console.error(
-      "Erro ao atualizar solicitação administrativa:",
+      "Erro ao atualizar solicitacao administrativa:",
       erro,
     );
 
     return NextResponse.json(
       {
-        erro: "Não foi possível atualizar a solicitação.",
+        erro: "Nao foi possivel atualizar a solicitacao.",
       },
       {
         status: 500,
       },
     );
   }
-}+
+}
