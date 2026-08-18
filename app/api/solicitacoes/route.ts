@@ -80,9 +80,8 @@ export async function POST(request: Request) {
     const telefone = texto(dados.telefone, 30);
     const aceitaContato = dados.aceitaContato === true;
 
-    const camposObrigatorios = [
+    const camposObrigatorios: Record<string, string> = {
       razaoSocial,
-      nomeFantasia,
       cnpj,
       segmento,
       colaboradores,
@@ -95,11 +94,15 @@ export async function POST(request: Request) {
       responsavel,
       email,
       telefone,
-    ];
+    };
 
-    if (camposObrigatorios.some((campo) => !campo)) {
+    const camposAusentes = Object.entries(camposObrigatorios)
+      .filter(([, valor]) => !valor)
+      .map(([campo]) => campo);
+
+    if (camposAusentes.length > 0) {
       return respostaErro(
-        "Preencha todos os campos obrigatórios.",
+        `Preencha os campos obrigatórios: ${camposAusentes.join(", ")}.`,
         400,
       );
     }
@@ -164,6 +167,7 @@ export async function POST(request: Request) {
         400,
       );
     }
+
 
     const solicitacao =
       await prisma.registrationRequest.create({

@@ -29,6 +29,7 @@ type Formulario = {
   nomeResponsavel: string;
   email: string;
   telefone: string;
+  aceitaContato: boolean;
 };
 
 type DadosEmpresa = {
@@ -59,6 +60,7 @@ const formularioInicial: Formulario = {
   nomeResponsavel: "",
   email: "",
   telefone: "",
+  aceitaContato: false,
 };
 
 const classeInput =
@@ -456,7 +458,11 @@ export default function SolicitarAcessoPage() {
             "Content-Type": "application/json",
             Accept: "application/json",
           },
-          body: JSON.stringify(formulario),
+          body: JSON.stringify({
+            ...formulario,
+            responsavel: formulario.nomeResponsavel,
+            aceitaContato: formulario.aceitaContato,
+          }),
         },
       );
 
@@ -827,6 +833,24 @@ export default function SolicitarAcessoPage() {
                 </label>
               </div>
             </section>
+
+            <label className="flex items-start gap-3 text-sm text-slate-600">
+              <input
+                required
+                type="checkbox"
+                checked={formulario.aceitaContato}
+                onChange={(evento) =>
+                  setFormulario((atual) => ({
+                    ...atual,
+                    aceitaContato: evento.target.checked,
+                  }))
+                }
+                className="mt-1 h-4 w-4"
+              />
+              <span>
+                Aceito receber contato comercial sobre a plataforma.
+              </span>
+            </label>
 
             {erro && (
               <div
